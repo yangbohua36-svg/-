@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>剪映工程自动生成器</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 2rem; max-width: 1080px; }
+    .card { border: 1px solid #ddd; border-radius: 10px; padding: 1rem; margin-bottom: 1rem; }
+    label { display: block; margin-top: .8rem; font-weight: 600; }
+    input, button { margin-top: .35rem; }
+    button { padding: .6rem 1rem; border: 0; background: #1769ff; color: #fff; border-radius: 8px; cursor: pointer; }
+    pre { background: #f7f7f7; padding: .8rem; border-radius: 8px; overflow: auto; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
+    th, td { border: 1px solid #ccc; padding: 6px; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <h1>剪映工程自动生成器（Web）</h1>
+  <div class="card">
+    <p>上传参考视频 + 输出素材库（要剪的素材），AI会按参考视频节奏自动剪辑输出素材，并导出可编辑剪映工程文件。</p>
+    <form id="buildForm">
+      <label>用户标识（用于独立输出目录）</label>
+      <input type="text" name="user_id" placeholder="例如 user_a" />
+
+      <label>参考视频</label>
+      <input type="file" name="reference_video" accept="video/*" required />
+
+      <label>参考素材库（可选，多视频）</label>
+      <input type="file" name="asset_videos" accept="video/*" multiple />
+
+      <label>输出素材库（必填：你要被自动剪辑的素材）</label>
+      <input type="file" name="output_videos" accept="video/*" multiple required />
+
+      <label>镜头采样 FPS</label>
+      <input type="number" step="0.1" name="fps_sample" value="5.0" />
+
+      <label>最短镜头秒数</label>
+      <input type="number" step="0.1" name="min_shot" value="1.0" />
+
+      <div style="margin-top: 1rem;"><button type="submit">生成剪映工程文件</button></div>
+    </form>
+  </div>
+
+  <div class="card">
+    <h3>输出</h3>
+    <pre id="output">等待提交...</pre>
+    <a id="downloadLink" href="#" style="display:none;">下载工程文件</a>
+  </div>
+
+  <div class="card">
+    <h3>实时预览（前20段）</h3>
+    <div id="preview">等待生成...</div>
+  </div>
+
+  <script>
+    const form = document.getElementById('buildForm');
+    const out = document.getElementById('output');
+    const link = document.getElementById('downloadLink');
+    const preview = document.getElementById('preview');
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      out.textContent = '生成中，请稍候...';
+      preview.innerHTML = '生成中，请稍候...';
+      link.style.display = 'none';
+
+      const fd = new FormData(form);
+      const resp = await fetch('/api/build', { method: 'POST', body: fd });
+      const data = await resp.json();
+      out.textContent = JSON.stringify(data, null, 2);
+
+      if (!(resp.ok && data.download_url)) {
+        preview.innerHTML = '生成失败，请检查参数或素材。';
+        return;
+      }
+
+      link.href = data.download_url;
+      link.style.display = 'inline-block';
+      link.textContent = '下载剪映工程文件';
+
+      const ap = data.analysis_preview || {};
+      const shots = ap.shot_rows || [];
+      const colors = ap.color_rows || [];
+      const transcript = ap.transcript_preview || [];
+
+      const shotHtml = shots.map(s => `<tr><td>${s.shot_index}</td><td>${s.start}</td><td>${s.end}</td><td>${s.duration}</td><td>${s.content_hint || ''}</td><td>${s.text_packaging_hint || ''}</td></tr>`).join('');
+      const colorHtml = colors.map(c => `<tr><td>${c.shot_index}</td><td>${c.time}</td><td><code>${JSON.stringify(c.params || {})}</code></td></tr>`).join('');
+      const txtHtml = transcript.map(t => `<tr><td>${t.start}</td><td>${t.end}</td><td>${t.text || ''}</td></tr>`).join('');
+
+      preview.innerHTML = `
+        <p><b>镜头数:</b> ${ap.shots || 0} ｜ <b>人声段:</b> ${ap.voice_segments || 0} ｜ <b>花字建议:</b> ${ap.flower_text_suggestions || 0}</p>
+        <p><b>剪辑素材来源:</b> <code>${ap.editing_source || ''}</code></p>
+        <h4>镜头节奏与包装建议</h4>
+        <table><tr><th>#</th><th>start</th><th>end</th><th>duration</th><th>内容</th><th>包装</th></tr>${shotHtml || '<tr><td colspan="6">无</td></tr>'}</table>
+        <h4>自动调色建议</h4>
+        <table><tr><th>#</th><th>time</th><th>params</th></tr>${colorHtml || '<tr><td colspan="3">无</td></tr>'}</table>
+        <h4>人声文案预览</h4>
+        <table><tr><th>start</th><th>end</th><th>text</th></tr>${txtHtml || '<tr><td colspan="3">无（可能未安装转写依赖）</td></tr>'}</table>
+      `;
+    });
+  </script>
+</body>
+</html>
